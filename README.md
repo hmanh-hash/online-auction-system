@@ -102,6 +102,12 @@ dotnet run --project src/WebClient                 # http://localhost:5300
 ```
 > Có thể mở trực tiếp file `src/WebClient/wwwroot/index.html` bằng trình duyệt (mặc định gọi API `http://localhost:5100`, CORS đã cho phép).
 
+### Unit Tests (xUnit)
+```powershell
+dotnet test OnlineAuction.sln
+```
+(Tự động chạy trên GitHub Actions qua `.github/workflows/ci.yml`.)
+
 ### Migration (đã có sẵn trong repo, tự chạy khi khởi động)
 ```powershell
 dotnet tool restore
@@ -117,6 +123,7 @@ dotnet ef migrations add <Name> -p src/Audit.Worker -s src/Audit.Worker -o Data/
 |---|---|---|---|
 | POST | `/api/auctions` | Tạo phiên | 201 / 400 |
 | GET | `/api/auctions?status=Active` | Danh sách (lọc tuỳ chọn) | 200 |
+| GET | `/api/auctions/stats` | Thống kê tổng quan (số phiên theo trạng thái, tổng lượt trả giá, giá cao nhất) | 200 |
 | GET | `/api/auctions/{id}` | Chi tiết (giá hiện tại, trạng thái, `winnerId`, `minNextBid`, `highestBidder`) | 200 / 404 |
 | POST | `/api/auctions/{id}/bids` | Đặt giá `{ bidderName, amount }` | 201 / 400 / 404 / 409 / 503 |
 | GET | `/api/auctions/{id}/bids` | Lịch sử trả giá (mới nhất trước) | 200 / 404 |

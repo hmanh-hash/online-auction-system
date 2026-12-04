@@ -86,6 +86,12 @@
           <h2 class="font-semibold text-lg">📋 Phiên đấu giá</h2>
           <button id="refreshBtn" class="text-sm text-indigo-600 hover:underline">↻ Làm mới</button>
         </div>
+        <div id="statusFilters" class="flex flex-wrap gap-1.5 mb-3 text-xs">
+          <button type="button" data-filter="All" class="filter-btn px-2.5 py-1 rounded-full font-medium bg-indigo-600 text-white">Tất cả</button>
+          <button type="button" data-filter="Active" class="filter-btn px-2.5 py-1 rounded-full font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">Đang diễn ra</button>
+          <button type="button" data-filter="Pending" class="filter-btn px-2.5 py-1 rounded-full font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">Chờ mở</button>
+          <button type="button" data-filter="Ended" class="filter-btn px-2.5 py-1 rounded-full font-medium bg-slate-100 text-slate-600 hover:bg-slate-200">Đã kết thúc</button>
+        </div>
         <div id="auctionList" class="space-y-2 max-h-[60vh] overflow-y-auto scrollbar-thin pr-1">
           <p class="text-slate-400 text-sm">Đang tải...</p>
         </div>

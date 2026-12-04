@@ -7,6 +7,7 @@ const state = {
   auctions: new Map(),   // id -> AuctionDto
   selectedId: null,
   bids: [],              // bids của phiên đang chọn (mới nhất trước)
+  statusFilter: 'All',   // All | Active | Pending | Ended
 };
 
 // ---------- Helpers ---------------------------------------------------
@@ -107,10 +108,13 @@ const myName = () => $('myName').value.trim();
 function renderList() {
   const order = { Active: 0, Pending: 1, Ended: 2 };
   const items = [...state.auctions.values()]
+    .filter((a) => state.statusFilter === 'All' || a.status === state.statusFilter)
     .sort((a, b) => (order[a.status] - order[b.status]) || (new Date(b.createdAt) - new Date(a.createdAt)));
 
   if (items.length === 0) {
-    $('auctionList').innerHTML = '<p class="text-slate-400 text-sm">Chưa có phiên nào. Hãy tạo phiên mới!</p>';
+    $('auctionList').innerHTML = state.statusFilter === 'All'
+      ? '<p class="text-slate-400 text-sm">Chưa có phiên nào. Hãy tạo phiên mới!</p>'
+      : '<p class="text-slate-400 text-sm">Không có phiên nào ở trạng thái này.</p>';
     return;
   }
 
@@ -430,6 +434,14 @@ function bindUi() {
   document.querySelectorAll('.quick-duration').forEach((b) =>
     b.addEventListener('click', () => setQuickDuration(Number(b.dataset.duration))));
   $('refreshBtn').addEventListener('click', loadAuctions);
+  document.querySelectorAll('.filter-btn').forEach((btn) => btn.addEventListener('click', () => {
+    state.statusFilter = btn.dataset.filter;
+    document.querySelectorAll('.filter-btn').forEach((b) => {
+      const active = b.dataset.filter === state.statusFilter;
+      b.className = `filter-btn px-2.5 py-1 rounded-full font-medium ${active ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`;
+    });
+    renderList();
+  }));
 
   $('bidForm').addEventListener('submit', (e) => { e.preventDefault(); placeBid($('bidAmount').value); });
   document.querySelectorAll('.quick-bid').forEach((b) => b.addEventListener('click', () => {
