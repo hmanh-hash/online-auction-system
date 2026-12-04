@@ -3,13 +3,16 @@ using Auction.API.Data;
 using Auction.API.Grpc;
 using Auction.API.Hubs;
 using Auction.API.Messaging;
+using Auction.API.Middleware;
 using Auction.API.Services;
 using Auction.Contracts.Protos;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ---------- MVC + Swagger
+// ---------- MVC + Swagger + Exception Handler
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddProblemDetails();
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddEndpointsApiExplorer();
@@ -55,6 +58,7 @@ var app = builder.Build();
 // Tự động migrate DB khi khởi động (trước khi các BackgroundService chạy)
 await app.Services.MigrateDatabaseAsync<AuctionDbContext>();
 
+app.UseExceptionHandler();
 app.UseSwagger();
 app.UseSwaggerUI();
 app.UseCors();

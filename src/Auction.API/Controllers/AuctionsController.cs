@@ -25,6 +25,12 @@ public sealed class AuctionsController(AuctionService service) : ControllerBase
     public async Task<ActionResult<List<AuctionDto>>> GetAll([FromQuery] AuctionStatus? status, CancellationToken ct)
         => Ok(await service.GetAllAsync(status, ct));
 
+    /// <summary>Thống kê tổng quan hệ thống đấu giá.</summary>
+    [HttpGet("stats")]
+    [ProducesResponseType<AuctionStatsDto>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<AuctionStatsDto>> GetStats(CancellationToken ct)
+        => Ok(await service.GetStatsAsync(ct));
+
     /// <summary>Chi tiết phiên đấu giá.</summary>
     [HttpGet("{id:guid}")]
     [ProducesResponseType<AuctionDto>(StatusCodes.Status200OK)]

@@ -29,6 +29,26 @@ public sealed class AuctionService(
         return await Project(query.OrderByDescending(a => a.CreatedAt)).ToListAsync(ct);
     }
 
+    public async Task<AuctionStatsDto> GetStatsAsync(CancellationToken ct)
+    {
+        var counts = await db.Auctions.AsNoTracking()
+            .GroupBy(a => a.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        int CountOf(AuctionStatus s) => counts.FirstOrDefault(x => x.Status == s)?.Count ?? 0;
+
+        var active = CountOf(AuctionStatus.Active);
+        var pending = CountOf(AuctionStatus.Pending);
+        var ended = CountOf(AuctionStatus.Ended);
+        var totalBids = await db.Bids.AsNoTracking().CountAsync(ct);
+        var highestBid = totalBids > 0
+            ? await db.Bids.AsNoTracking().MaxAsync(b => b.Amount, ct)
+            : 0m;
+
+        return new AuctionStatsDto(active + pending + ended, active, pending, ended, totalBids, highestBid);
+    }
+
     public Task<AuctionDto?> GetByIdAsync(Guid id, CancellationToken ct) =>
         Project(db.Auctions.AsNoTracking().Where(a => a.Id == id)).FirstOrDefaultAsync(ct);
 

@@ -69,6 +69,14 @@ public sealed record BidDto(Guid Id, Guid AuctionId, string BidderName, decimal 
 
 public sealed record PlaceBidResponse(BidDto Bid, decimal CurrentPrice, decimal MinNextBid);
 
+public sealed record AuctionStatsDto(
+    int TotalAuctions,
+    int ActiveAuctions,
+    int PendingAuctions,
+    int EndedAuctions,
+    int TotalBids,
+    decimal HighestBidAmount);
+
 public sealed record ApiError(string Code, string Message, decimal? MinAcceptableAmount = null);
 
 public static class DateTimeExtensions
