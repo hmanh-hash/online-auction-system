@@ -47,7 +47,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
     ports:
-      - "5200:5200"
+      - "5001:5001"
 
   auction-api:
     build:
@@ -57,12 +57,12 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__AuctionDb: "Host=postgres;Port=5432;Database=auction_db;Username=postgres;Password=postgres"
-      GrpcServices__BidValidation: "http://bid-validation:5200"
+      GrpcServices__BidValidation: "http://bid-validation:5001"
       RabbitMq__HostName: rabbitmq
       RabbitMq__UserName: guest
       RabbitMq__Password: guest
     ports:
-      - "5100:8080"
+      - "5000:5000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -94,7 +94,7 @@ services:
     container_name: auction-audit-worker
     environment:
       DOTNET_ENVIRONMENT: Development
-      ConnectionStrings__AuditDb: "Host=postgres;Port=5432;Database=auction_db;Username=postgres;Password=postgres"
+      ConnectionStrings__AuctionDb: "Host=postgres;Port=5432;Database=auction_db;Username=postgres;Password=postgres"
       RabbitMq__HostName: rabbitmq
       RabbitMq__UserName: guest
       RabbitMq__Password: guest
@@ -111,7 +111,7 @@ services:
     container_name: auction-web-client
     environment:
       # Địa chỉ API & Hub mà trình duyệt (trên máy host) gọi tới
-      ApiBaseUrl: "http://localhost:5100"
+      ApiBaseUrl: "http://localhost:5000"
       HubBaseUrl: "http://localhost:5400"
     ports:
       - "5300:8080"

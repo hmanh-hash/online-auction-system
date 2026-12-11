@@ -7,155 +7,101 @@ namespace BidValidation.Tests;
 
 public class BidRulesTests
 {
-    private static readonly DateTime Now = new(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Now = new(2026, 12, 11, 12, 0, 0, DateTimeKind.Utc);
 
-    private static ValidateBidRequest CreateValidRequest(
-        bool hasBids = false,
-        decimal startingPrice = 1_000_000m,
-        decimal currentPrice = 1_000_000m,
-        decimal minStepPrice = 100_000m,
-        decimal amount = 1_000_000m,
+    private static ValidateBidRequest Request(
         string bidderName = "Alice",
-        string highestBidder = "",
-        AuctionStatus status = AuctionStatus.Active,
-        DateTime? startTime = null,
-        DateTime? endTime = null) => new()
+        decimal bidAmount = 1_100_000m,
+        decimal currentPrice = 1_000_000m,
+        DateTime? endTimeUtc = null,
+        string status = "Active",
+        decimal minStepPrice = 0m) => new()
     {
         AuctionId = Guid.NewGuid().ToString(),
-        Status = status,
-        StartTime = Timestamp.FromDateTime(startTime ?? Now.AddMinutes(-10)),
-        EndTime = Timestamp.FromDateTime(endTime ?? Now.AddMinutes(30)),
-        StartingPrice = startingPrice,
-        CurrentPrice = currentPrice,
-        MinStepPrice = minStepPrice,
-        HasBids = hasBids,
-        CurrentHighestBidder = highestBidder,
         BidderName = bidderName,
-        Amount = amount
+        BidAmount = bidAmount,
+        CurrentPrice = currentPrice,
+        EndTimeUtc = Timestamp.FromDateTime(endTimeUtc ?? Now.AddMinutes(30)),
+        Status = status,
+        MinStepPrice = minStepPrice
     };
 
     [Fact]
-    public void FirstBid_EqualToStartingPrice_IsValid()
+    public void ValidBid_ReturnsValid()
     {
-        var req = CreateValidRequest(hasBids: false, startingPrice: 1_000_000m, amount: 1_000_000m);
-
-        var result = BidRules.Validate(req, Now);
+        var result = BidRules.Validate(Request(), Now);
 
         Assert.True(result.IsValid);
-        Assert.Equal(string.Empty, result.ErrorCode);
-        Assert.Equal(1_000_000m, result.MinAcceptableAmount);
+    }
+
+    [Theory]
+    [InlineData("Pending")]
+    [InlineData("Ended")]
+    [InlineData("active")]
+    [InlineData("")]
+    public void StatusNotActive_IsRejected(string status)
+    {
+        var result = BidRules.Validate(Request(status: status), Now);
+
+        Assert.False(result.IsValid);
+        Assert.Contains("Active", result.Reason);
     }
 
     [Fact]
-    public void SubsequentBid_EqualToCurrentPlusStep_IsValid()
+    public void NowAfterOrEqualEndTime_IsRejected()
     {
-        var req = CreateValidRequest(
-            hasBids: true,
-            currentPrice: 1_200_000m,
-            minStepPrice: 100_000m,
-            amount: 1_300_000m,
-            bidderName: "Bob",
-            highestBidder: "Alice");
+        var result = BidRules.Validate(Request(endTimeUtc: Now), Now);
 
-        var result = BidRules.Validate(req, Now);
+        Assert.False(result.IsValid);
+        Assert.Contains("hết thời gian", result.Reason);
+    }
+
+    [Theory]
+    [InlineData(1_000_000)]
+    [InlineData(999_999)]
+    public void BidNotGreaterThanCurrentPrice_IsRejected(decimal bid)
+    {
+        var result = BidRules.Validate(Request(bidAmount: bid, currentPrice: 1_000_000m), Now);
+
+        Assert.False(result.IsValid);
+        Assert.Contains("lớn hơn giá hiện tại", result.Reason);
+    }
+
+    [Fact]
+    public void IncrementBelowOne_IsRejected()
+    {
+        var result = BidRules.Validate(Request(bidAmount: 100.50m, currentPrice: 100m), Now);
+
+        Assert.False(result.IsValid);
+        Assert.Contains("Bước giá", result.Reason);
+    }
+
+    [Fact]
+    public void IncrementExactlyOne_IsValid()
+    {
+        var result = BidRules.Validate(Request(bidAmount: 101m, currentPrice: 100m), Now);
 
         Assert.True(result.IsValid);
-        Assert.Equal(1_300_000m, result.MinAcceptableAmount);
     }
 
     [Fact]
-    public void SubsequentBid_BelowCurrentPlusStep_ReturnsAmountTooLow()
+    public void IncrementBelowConfiguredStep_IsRejected()
     {
-        var req = CreateValidRequest(
-            hasBids: true,
-            currentPrice: 1_200_000m,
-            minStepPrice: 100_000m,
-            amount: 1_250_000m,
-            bidderName: "Bob",
-            highestBidder: "Alice");
-
-        var result = BidRules.Validate(req, Now);
+        var result = BidRules.Validate(Request(bidAmount: 1_050_000m, currentPrice: 1_000_000m, minStepPrice: 100_000m), Now);
 
         Assert.False(result.IsValid);
-        Assert.Equal("AMOUNT_TOO_LOW", result.ErrorCode);
-        Assert.Equal(1_300_000m, result.MinAcceptableAmount);
-    }
-
-    [Fact]
-    public void SameHighestBidder_CaseInsensitive_ReturnsAlreadyHighestBidder()
-    {
-        var req = CreateValidRequest(
-            hasBids: true,
-            currentPrice: 1_000_000m,
-            minStepPrice: 100_000m,
-            amount: 1_500_000m,
-            bidderName: "  alice ",
-            highestBidder: "Alice");
-
-        var result = BidRules.Validate(req, Now);
-
-        Assert.False(result.IsValid);
-        Assert.Equal("ALREADY_HIGHEST_BIDDER", result.ErrorCode);
-    }
-
-    [Fact]
-    public void EndedAuction_ReturnsAuctionEnded()
-    {
-        var req = CreateValidRequest(status: AuctionStatus.Ended);
-
-        var result = BidRules.Validate(req, Now);
-
-        Assert.False(result.IsValid);
-        Assert.Equal("AUCTION_ENDED", result.ErrorCode);
-    }
-
-    [Fact]
-    public void AuctionNotStartedYet_ReturnsAuctionNotStarted()
-    {
-        var req = CreateValidRequest(status: AuctionStatus.Pending, startTime: Now.AddMinutes(5));
-
-        var result = BidRules.Validate(req, Now);
-
-        Assert.False(result.IsValid);
-        Assert.Equal("AUCTION_NOT_STARTED", result.ErrorCode);
-    }
-
-    [Fact]
-    public void AuctionExpired_ReturnsAuctionExpired()
-    {
-        var req = CreateValidRequest(endTime: Now.AddSeconds(-1));
-
-        var result = BidRules.Validate(req, Now);
-
-        Assert.False(result.IsValid);
-        Assert.Equal("AUCTION_EXPIRED", result.ErrorCode);
+        Assert.Contains("1.100.000", result.Reason);
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public void EmptyBidderName_ReturnsInvalidBidder(string bidderName)
+    public void EmptyBidderName_IsRejected(string name)
     {
-        var req = CreateValidRequest(bidderName: bidderName);
-
-        var result = BidRules.Validate(req, Now);
+        var result = BidRules.Validate(Request(bidderName: name), Now);
 
         Assert.False(result.IsValid);
-        Assert.Equal("INVALID_BIDDER", result.ErrorCode);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-50000)]
-    [InlineData(1000000.123)]
-    public void InvalidAmount_ReturnsInvalidAmount(decimal amount)
-    {
-        var req = CreateValidRequest(amount: amount);
-
-        var result = BidRules.Validate(req, Now);
-
-        Assert.False(result.IsValid);
-        Assert.Equal("INVALID_AMOUNT", result.ErrorCode);
+        Assert.Contains("bidder_name", result.Reason);
     }
 
     [Theory]

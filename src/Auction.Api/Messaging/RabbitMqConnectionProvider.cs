@@ -83,14 +83,13 @@ public sealed class RabbitMqConnectionProvider : IDisposable
 public static class RabbitMqTopology
 {
     /// <summary>
-    /// Khai báo exchange Topic và queue bền vững của Audit (idempotent).
+    /// Khai báo exchange Fanout "auction.events" (durable: true) và queue bền vững của Audit (idempotent).
     /// Khai báo queue Audit ngay từ phía publisher đảm bảo không mất sự kiện kể cả khi AuditWorker chưa chạy.
     /// </summary>
     public static void Declare(IModel channel)
     {
-        channel.ExchangeDeclare(EventTopology.Exchange, ExchangeType.Topic, durable: true, autoDelete: false);
+        channel.ExchangeDeclare(EventTopology.Exchange, ExchangeType.Fanout, durable: true, autoDelete: false);
         channel.QueueDeclare(EventTopology.AuditQueue, durable: true, exclusive: false, autoDelete: false);
-        channel.QueueBind(EventTopology.AuditQueue, EventTopology.Exchange, EventTopology.BidAcceptedRoutingKey);
-        channel.QueueBind(EventTopology.AuditQueue, EventTopology.Exchange, EventTopology.AuctionEndedRoutingKey);
+        channel.QueueBind(EventTopology.AuditQueue, EventTopology.Exchange, routingKey: string.Empty);
     }
 }

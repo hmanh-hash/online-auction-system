@@ -10,7 +10,6 @@ public sealed class AuctionLifecycleOptions
 
 /// <summary>
 /// Background Service quét định kỳ:
-///  - Pending đã tới StartTime  => Active
 ///  - Chưa Ended mà đã quá EndTime => kết thúc phiên, chọn người thắng, phát AuctionEnded
 /// </summary>
 public sealed class AuctionLifecycleWorker(
@@ -48,8 +47,6 @@ public sealed class AuctionLifecycleWorker(
     {
         using var scope = scopeFactory.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<AuctionService>();
-
-        await service.ActivateDueAuctionsAsync(ct);
 
         foreach (var id in await service.GetExpiredAuctionIdsAsync(ct))
         {

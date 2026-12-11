@@ -23,13 +23,13 @@ builder.Services.AddDbContext<AuctionDbContext>(o =>
 
 // ---------- gRPC client -> BidValidation.Service
 builder.Services.AddGrpcClient<BidValidator.BidValidatorClient>(o =>
-    o.Address = new Uri(builder.Configuration["GrpcServices:BidValidation"] ?? "http://localhost:5200"));
+    o.Address = new Uri(builder.Configuration["GrpcServices:BidValidation"] ?? "http://localhost:5001"));
 builder.Services.AddScoped<BidValidationClient>();
 
 // ---------- RabbitMQ Publisher (SignalR consumer chạy tách biệt ở dịch vụ Auction.Hub)
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection(RabbitMqOptions.SectionName));
 builder.Services.AddSingleton<RabbitMqConnectionProvider>();
-builder.Services.AddSingleton<IEventPublisher, RabbitMqEventPublisher>();
+builder.Services.AddSingleton<IRabbitMqPublisher, RabbitMqPublisher>();
 
 // ---------- Domain services + scheduler
 builder.Services.Configure<AuctionLifecycleOptions>(builder.Configuration.GetSection(AuctionLifecycleOptions.SectionName));
@@ -49,8 +49,8 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 
 var app = builder.Build();
 
-// Tự động migrate DB khi khởi động (trước khi các BackgroundService chạy)
-await app.Services.MigrateDatabaseAsync<AuctionDbContext>();
+// Tự động tạo schema (EnsureCreated) khi khởi động, trước khi các BackgroundService chạy
+await app.Services.InitializeDatabaseAsync();
 
 app.UseExceptionHandler();
 app.UseSwagger();

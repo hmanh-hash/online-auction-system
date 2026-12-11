@@ -1,7 +1,7 @@
 // =====================================================================
 //  Online Auction – WebClient (Vanilla JS + SignalR)
 // =====================================================================
-const API = ((window.APP_CONFIG && window.APP_CONFIG.apiBaseUrl) || 'http://localhost:5100').replace(/\/$/, '');
+const API = ((window.APP_CONFIG && window.APP_CONFIG.apiBaseUrl) || 'http://localhost:5000').replace(/\/$/, '');
 const HUB = ((window.APP_CONFIG && window.APP_CONFIG.hubBaseUrl) || 'http://localhost:5400').replace(/\/$/, '');
 
 const state = {
@@ -222,7 +222,7 @@ function addBidLocal(bid) {
 // ---------- Data loading ------------------------------------------------
 async function loadAuctions() {
   try {
-    const list = await api('/api/auctions');
+    const list = await api('/auctions');
     state.auctions = new Map(list.map((a) => [a.id, a]));
     renderList();
     renderDetail();
@@ -234,8 +234,8 @@ async function loadAuctions() {
 async function loadSelected() {
   if (!state.selectedId) return;
   const [auction, bids] = await Promise.all([
-    api(`/api/auctions/${state.selectedId}`),
-    api(`/api/auctions/${state.selectedId}/bids`),
+    api(`/auctions/${state.selectedId}`),
+    api(`/auctions/${state.selectedId}/bids`),
   ]);
   state.auctions.set(auction.id, auction);
   state.bids = bids;
@@ -283,7 +283,7 @@ connection.on('BidAccepted', (e) => {
   });
   if (e.auctionId !== state.selectedId) return;
 
-  addBidLocal({ id: e.bidId, auctionId: e.auctionId, bidderName: e.bidderName, amount: e.amount, createdAt: e.occurredAt });
+  addBidLocal({ id: e.bidId, auctionId: e.auctionId, bidderName: e.bidderName, amount: e.amount, createdAt: e.timestamp || e.occurredAt });
   renderDetail();
   renderBids(e.bidId);
   flashPrice();
@@ -359,7 +359,7 @@ async function placeBid(amount) {
   errEl.classList.add('hidden');
   $('bidBtn').disabled = true;
   try {
-    const res = await api(`/api/auctions/${a.id}/bids`, {
+    const res = await api(`/auctions/${a.id}/bids`, {
       method: 'POST',
       body: JSON.stringify({ bidderName: myName(), amount: Number(amount) }),
     });
@@ -385,7 +385,7 @@ async function endAuction() {
   const a = state.auctions.get(state.selectedId);
   if (!a || !confirm(`Kết thúc phiên "${a.productName}" ngay bây giờ?`)) return;
   try {
-    const dto = await api(`/api/auctions/${a.id}/end`, { method: 'POST' });
+    const dto = await api(`/auctions/${a.id}/end`, { method: 'POST' });
     state.auctions.set(dto.id, dto);
     renderList();
     renderDetail();
@@ -412,7 +412,7 @@ async function createAuction(ev) {
     endTime: new Date(f.endTime.value).toISOString(),
   };
   try {
-    const dto = await api('/api/auctions', { method: 'POST', body: JSON.stringify(payload) });
+    const dto = await api('/auctions', { method: 'POST', body: JSON.stringify(payload) });
     state.auctions.set(dto.id, dto);
     toast(`Đã tạo phiên "${dto.productName}"`, 'success');
     f.productName.value = '';

@@ -11,6 +11,7 @@ RUN dotnet publish src/BidValidation.Service/BidValidation.Service.csproj -c Rel
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
 COPY --from=build /app/publish .
-ENV ASPNETCORE_HTTP_PORTS=5200
-EXPOSE 5200
+# Trong container phải lắng nghe 0.0.0.0 thay vì localhost (ghi đè appsettings.json)
+ENV Kestrel__Endpoints__Grpc__Url=http://0.0.0.0:5001
+EXPOSE 5001
 ENTRYPOINT ["dotnet", "BidValidation.Service.dll"]

@@ -55,9 +55,9 @@ public sealed class AuctionEventsSignalRConsumer(
                 _connection ??= factory.CreateConnection();
                 _channel = _connection.CreateModel();
 
-                _channel.ExchangeDeclare(EventTopology.Exchange, ExchangeType.Topic, durable: true, autoDelete: false);
+                _channel.ExchangeDeclare(EventTopology.Exchange, ExchangeType.Fanout, durable: true, autoDelete: false);
                 var queueName = _channel.QueueDeclare(queue: string.Empty, durable: false, exclusive: true, autoDelete: true).QueueName;
-                _channel.QueueBind(queueName, EventTopology.Exchange, EventTopology.AllEventsBindingKey);
+                _channel.QueueBind(queueName, EventTopology.Exchange, routingKey: string.Empty);
                 _channel.BasicQos(0, 50, false);
 
                 var consumer = new AsyncEventingBasicConsumer(_channel);
@@ -91,11 +91,10 @@ public sealed class AuctionEventsSignalRConsumer(
         var channel = _channel!;
         try
         {
-            var type = ea.BasicProperties?.Type ?? ea.RoutingKey;
+            var type = ea.BasicProperties?.Type;
             switch (type)
             {
                 case nameof(BidAcceptedEvent):
-                case EventTopology.BidAcceptedRoutingKey:
                 {
                     var e = EventSerializer.Deserialize<BidAcceptedEvent>(ea.Body.Span)!;
                     await hub.Clients.Group(AuctionHub.GroupName(e.AuctionId)).SendAsync("BidAccepted", e, ct);
@@ -110,7 +109,6 @@ public sealed class AuctionEventsSignalRConsumer(
                     break;
                 }
                 case nameof(AuctionEndedEvent):
-                case EventTopology.AuctionEndedRoutingKey:
                 {
                     var e = EventSerializer.Deserialize<AuctionEndedEvent>(ea.Body.Span)!;
                     await hub.Clients.Group(AuctionHub.GroupName(e.AuctionId)).SendAsync("AuctionEnded", e, ct);
@@ -126,14 +124,12 @@ public sealed class AuctionEventsSignalRConsumer(
                     break;
                 }
                 case nameof(AuctionCreatedEvent):
-                case EventTopology.AuctionCreatedRoutingKey:
                 {
                     var e = EventSerializer.Deserialize<AuctionCreatedEvent>(ea.Body.Span)!;
                     await hub.Clients.All.SendAsync("AuctionCreated", e, ct);
                     break;
                 }
                 case nameof(AuctionStatusChangedEvent):
-                case EventTopology.AuctionStatusChangedRoutingKey:
                 {
                     var e = EventSerializer.Deserialize<AuctionStatusChangedEvent>(ea.Body.Span)!;
                     await hub.Clients.All.SendAsync("AuctionStatusChanged", new { id = e.Id, status = e.Status }, ct);

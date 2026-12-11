@@ -12,9 +12,8 @@ public sealed class CreateAuctionRequest : IValidatableObject
     public string? Description { get; set; }
 
     public decimal StartingPrice { get; set; }
-    public decimal MinStepPrice { get; set; }
 
-    [Required]
+    /// <summary>Tuỳ chọn, mặc định là thời điểm hiện tại.</summary>
     public DateTime? StartTime { get; set; }
 
     [Required]
@@ -24,12 +23,10 @@ public sealed class CreateAuctionRequest : IValidatableObject
     {
         if (StartingPrice <= 0)
             yield return new ValidationResult("Giá khởi điểm phải lớn hơn 0.", [nameof(StartingPrice)]);
-        if (MinStepPrice <= 0)
-            yield return new ValidationResult("Bước giá phải lớn hơn 0.", [nameof(MinStepPrice)]);
 
-        if (StartTime is null || EndTime is null) yield break;
+        if (EndTime is null) yield break;
 
-        var start = StartTime.Value.ToUtc();
+        var start = (StartTime ?? DateTime.UtcNow).ToUtc();
         var end = EndTime.Value.ToUtc();
         if (end <= start)
             yield return new ValidationResult("Thời gian kết thúc phải sau thời gian bắt đầu.", [nameof(EndTime)]);
@@ -54,15 +51,15 @@ public sealed class AuctionDto
     public string Description { get; init; } = string.Empty;
     public decimal StartingPrice { get; init; }
     public decimal CurrentPrice { get; init; }
-    public decimal MinStepPrice { get; init; }
-    public decimal MinNextBid { get; init; }
+    public string? HighestBidder { get; init; }
     public DateTime StartTime { get; init; }
     public DateTime EndTime { get; init; }
     public AuctionStatus Status { get; init; }
+
+    // Trường tính toán, tiện cho client
     public string? WinnerId { get; init; }
+    public decimal MinNextBid { get; init; }
     public int TotalBids { get; init; }
-    public string? HighestBidder { get; init; }
-    public DateTime CreatedAt { get; init; }
 }
 
 public sealed record BidDto(Guid Id, Guid AuctionId, string BidderName, decimal Amount, DateTime CreatedAt);
@@ -72,7 +69,6 @@ public sealed record PlaceBidResponse(BidDto Bid, decimal CurrentPrice, decimal 
 public sealed record AuctionStatsDto(
     int TotalAuctions,
     int ActiveAuctions,
-    int PendingAuctions,
     int EndedAuctions,
     int TotalBids,
     decimal HighestBidAmount);

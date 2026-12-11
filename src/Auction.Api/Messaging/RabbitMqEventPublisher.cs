@@ -3,19 +3,19 @@ using RabbitMQ.Client;
 
 namespace Auction.Api.Messaging;
 
-public interface IEventPublisher
+public interface IRabbitMqPublisher
 {
-    Task PublishAsync<T>(T @event, string routingKey, CancellationToken ct = default) where T : class;
+    Task PublishAsync<T>(T @event, CancellationToken ct = default) where T : class;
 }
 
-/// <summary>Publisher dùng Publisher Confirms để đảm bảo broker đã nhận message.</summary>
-public sealed class RabbitMqEventPublisher(RabbitMqConnectionProvider connectionProvider, ILogger<RabbitMqEventPublisher> logger)
-    : IEventPublisher, IDisposable
+/// <summary>Publisher kết nối RabbitMQ, khai báo Exchange fanout "auction.events" (durable: true) và bật Publisher Confirms.</summary>
+public sealed class RabbitMqPublisher(RabbitMqConnectionProvider connectionProvider, ILogger<RabbitMqPublisher> logger)
+    : IRabbitMqPublisher, IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1); // IModel không thread-safe
     private IModel? _channel;
 
-    public async Task PublishAsync<T>(T @event, string routingKey, CancellationToken ct = default) where T : class
+    public async Task PublishAsync<T>(T @event, CancellationToken ct = default) where T : class
     {
         var body = EventSerializer.Serialize(@event);
 
@@ -34,10 +34,10 @@ public sealed class RabbitMqEventPublisher(RabbitMqConnectionProvider connection
             props.MessageId = Guid.NewGuid().ToString();
             props.Timestamp = new AmqpTimestamp(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
-            channel.BasicPublish(EventTopology.Exchange, routingKey, mandatory: false, props, body);
+            channel.BasicPublish(EventTopology.Exchange, routingKey: string.Empty, mandatory: false, props, body);
             channel.WaitForConfirmsOrDie(TimeSpan.FromSeconds(5));
 
-            logger.LogInformation("Published {EventType} with routing key {RoutingKey}", typeof(T).Name, routingKey);
+            logger.LogInformation("Published {EventType} to fanout exchange {Exchange}", typeof(T).Name, EventTopology.Exchange);
         }
         finally
         {

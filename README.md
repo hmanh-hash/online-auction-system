@@ -22,7 +22,7 @@ flowchart LR
 | Project | Loại | Cổng | Vai trò |
 |---|---|---|---|
 | `src/Auction.Contracts` | Class Library | — | `Protos/bid_validation.proto` (sinh code **Client + Server**), `Events/` (`BidAcceptedEvent`, `AuctionEndedEvent`, `AuctionCreatedEvent`, `AuctionStatusChangedEvent`, `EventTopology`, `EventSerializer`) |
-| `src/BidValidation.Service` | ASP.NET Core gRPC (HTTP/2) | **5200** | Stateless validate lượt trả giá: trạng thái phiên, `StartTime ≤ now < EndTime`, giá ≥ `CurrentPrice + MinStepPrice` (lượt đầu ≥ `StartingPrice`), người trả giá hợp lệ & không tự nâng giá |
+| `src/BidValidation.Service` | ASP.NET Core gRPC (HTTP/2) | **5001** | Stateless validate lượt trả giá: trạng thái phiên, `StartTime ≤ now < EndTime`, giá ≥ `CurrentPrice + MinStepPrice` (lượt đầu ≥ `StartingPrice`), người trả giá hợp lệ & không tự nâng giá |
 | `src/Auction.Api` | ASP.NET Core Web API | **5100** | REST APIs, gRPC client, RabbitMQ publisher, `AuctionLifecycleWorker` tự mở/đóng phiên, Optimistic Concurrency (`xmin`), `GlobalExceptionHandler` |
 | `src/Auction.Hub` | ASP.NET Core Web App | **5400** | Dịch vụ SignalR độc lập (`/hubs/auction`), lắng nghe sự kiện từ RabbitMQ và push realtime về các group `auction-{id}` |
 | `src/Auction.AuditWorker` | .NET Worker Service | — | Consumer queue bền vững `audit.auction-events`, ghi `AuditLogs` (`jsonb`) & `BidHistories` idempotent theo `EventId` |
@@ -46,7 +46,7 @@ docker compose ps
 | WebClient (Realtime UI) | http://localhost:5300 |
 | Swagger `Auction.Api` | http://localhost:5100/swagger |
 | `Auction.Hub` (SignalR) | http://localhost:5400/hubs/auction |
-| gRPC `BidValidation.Service` | `http://localhost:5200` (HTTP/2, có Reflection) |
+| gRPC `BidValidation.Service` | `http://localhost:5001` (HTTP/2, có Reflection) |
 | RabbitMQ Management UI | http://localhost:15672 (user `guest` / pass `guest`) |
 | PostgreSQL | `localhost:5432` (user `postgres` / pass `postgres`, db `auction_db`) |
 
@@ -60,7 +60,7 @@ dotnet build OnlineAuctionSystem.sln
 dotnet test OnlineAuctionSystem.sln
 
 # 3. Chạy từng service ở các terminal riêng
-dotnet run --project src/BidValidation.Service   # :5200
+dotnet run --project src/BidValidation.Service   # :5001
 dotnet run --project src/Auction.Api             # :5100
 dotnet run --project src/Auction.Hub             # :5400
 dotnet run --project src/Auction.AuditWorker

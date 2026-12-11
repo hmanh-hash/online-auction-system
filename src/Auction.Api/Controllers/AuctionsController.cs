@@ -6,11 +6,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace Auction.Api.Controllers;
 
 [ApiController]
-[Route("api/auctions")]
+[Route("auctions")]
 [Produces("application/json")]
 public sealed class AuctionsController(AuctionService service) : ControllerBase
 {
-    /// <summary>Tạo phiên đấu giá mới.</summary>
+    /// <summary>Tạo phiên đấu giá mới (CurrentPrice = StartingPrice, Status = Active).</summary>
     [HttpPost]
     [ProducesResponseType<AuctionDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -20,18 +20,13 @@ public sealed class AuctionsController(AuctionService service) : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = dto.Id }, dto);
     }
 
-    /// <summary>Danh sách phiên đấu giá (lọc theo status tuỳ chọn: Pending | Active | Ended).</summary>
+    /// <summary>Lấy danh sách tất cả phiên đấu giá (lọc tuỳ chọn theo status: Active | Ended).</summary>
     [HttpGet]
+    [ProducesResponseType<List<AuctionDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<List<AuctionDto>>> GetAll([FromQuery] AuctionStatus? status, CancellationToken ct)
         => Ok(await service.GetAllAsync(status, ct));
 
-    /// <summary>Thống kê tổng quan hệ thống đấu giá.</summary>
-    [HttpGet("stats")]
-    [ProducesResponseType<AuctionStatsDto>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<AuctionStatsDto>> GetStats(CancellationToken ct)
-        => Ok(await service.GetStatsAsync(ct));
-
-    /// <summary>Chi tiết phiên đấu giá.</summary>
+    /// <summary>Lấy chi tiết một phiên đấu giá theo Id (404 nếu không tồn tại).</summary>
     [HttpGet("{id:guid}")]
     [ProducesResponseType<AuctionDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiError>(StatusCodes.Status404NotFound)]
@@ -42,6 +37,12 @@ public sealed class AuctionsController(AuctionService service) : ControllerBase
             ? NotFound(new ApiError("AUCTION_NOT_FOUND", $"Không tìm thấy phiên đấu giá {id}."))
             : Ok(dto);
     }
+
+    /// <summary>Thống kê tổng quan.</summary>
+    [HttpGet("stats")]
+    [ProducesResponseType<AuctionStatsDto>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<AuctionStatsDto>> GetStats(CancellationToken ct)
+        => Ok(await service.GetStatsAsync(ct));
 
     /// <summary>Đặt giá mới (validate qua gRPC BidValidation.Service).</summary>
     [HttpPost("{id:guid}/bids")]
