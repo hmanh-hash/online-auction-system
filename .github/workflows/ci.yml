@@ -20,10 +20,10 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Restore dependencies
-        run: dotnet restore OnlineAuction.sln
+        run: dotnet restore OnlineAuctionSystem.sln
 
       - name: Build solution
-        run: dotnet build OnlineAuction.sln --configuration Release --no-restore
+        run: dotnet build OnlineAuctionSystem.sln --configuration Release --no-restore
 
       - name: Run unit tests
-        run: dotnet test OnlineAuction.sln --configuration Release --no-build --verbosity normal
+        run: dotnet test OnlineAuctionSystem.sln --configuration Release --no-build --verbosity normal

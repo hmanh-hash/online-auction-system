@@ -1,4 +1,4 @@
-name: online-auction
+name: online-auction-system
 
 services:
   # ---------------------------------------------------------------- Hạ tầng
@@ -6,15 +6,15 @@ services:
     image: postgres:16-alpine
     container_name: auction-postgres
     environment:
-      POSTGRES_USER: auction
-      POSTGRES_PASSWORD: auction123
-      POSTGRES_DB: auctiondb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: auction_db
     ports:
       - "5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U auction -d auctiondb"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d auction_db"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -23,9 +23,10 @@ services:
     image: rabbitmq:3.13-management
     container_name: auction-rabbitmq
     environment:
-      # Lưu ý: user "guest" mặc định chỉ đăng nhập được từ localhost => tạo user riêng cho các container
-      RABBITMQ_DEFAULT_USER: auction
-      RABBITMQ_DEFAULT_PASS: auction123
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+      # Cho phép tài khoản guest kết nối từ các container khác trong Docker network
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit loopback_users none"
     ports:
       - "5672:5672"     # AMQP
       - "15672:15672"   # Management UI: http://localhost:15672
@@ -51,15 +52,15 @@ services:
   auction-api:
     build:
       context: .
-      dockerfile: src/Auction.API/Dockerfile
+      dockerfile: src/Auction.Api/Dockerfile
     container_name: auction-api
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__AuctionDb: "Host=postgres;Port=5432;Database=auctiondb;Username=auction;Password=auction123"
+      ConnectionStrings__AuctionDb: "Host=postgres;Port=5432;Database=auction_db;Username=postgres;Password=postgres"
       GrpcServices__BidValidation: "http://bid-validation:5200"
       RabbitMq__HostName: rabbitmq
-      RabbitMq__UserName: auction
-      RabbitMq__Password: auction123
+      RabbitMq__UserName: guest
+      RabbitMq__Password: guest
     ports:
       - "5100:8080"
     depends_on:
@@ -70,17 +71,33 @@ services:
       bid-validation:
         condition: service_started
 
-  audit-worker:
+  auction-hub:
     build:
       context: .
-      dockerfile: src/Audit.Worker/Dockerfile
+      dockerfile: src/Auction.Hub/Dockerfile
+    container_name: auction-hub
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__UserName: guest
+      RabbitMq__Password: guest
+    ports:
+      - "5400:8080"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  auction-audit-worker:
+    build:
+      context: .
+      dockerfile: src/Auction.AuditWorker/Dockerfile
     container_name: auction-audit-worker
     environment:
       DOTNET_ENVIRONMENT: Development
-      ConnectionStrings__AuditDb: "Host=postgres;Port=5432;Database=auditdb;Username=auction;Password=auction123"
+      ConnectionStrings__AuditDb: "Host=postgres;Port=5432;Database=auction_db;Username=postgres;Password=postgres"
       RabbitMq__HostName: rabbitmq
-      RabbitMq__UserName: auction
-      RabbitMq__Password: auction123
+      RabbitMq__UserName: guest
+      RabbitMq__Password: guest
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,12 +110,14 @@ services:
       dockerfile: src/WebClient/Dockerfile
     container_name: auction-web-client
     environment:
-      # Địa chỉ API mà trình duyệt (trên máy host) gọi tới
+      # Địa chỉ API & Hub mà trình duyệt (trên máy host) gọi tới
       ApiBaseUrl: "http://localhost:5100"
+      HubBaseUrl: "http://localhost:5400"
     ports:
       - "5300:8080"
     depends_on:
       - auction-api
+      - auction-hub
 
 volumes:
   postgres-data:

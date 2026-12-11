@@ -2,6 +2,7 @@
 //  Online Auction – WebClient (Vanilla JS + SignalR)
 // =====================================================================
 const API = ((window.APP_CONFIG && window.APP_CONFIG.apiBaseUrl) || 'http://localhost:5100').replace(/\/$/, '');
+const HUB = ((window.APP_CONFIG && window.APP_CONFIG.hubBaseUrl) || 'http://localhost:5400').replace(/\/$/, '');
 
 const state = {
   auctions: new Map(),   // id -> AuctionDto
@@ -264,7 +265,7 @@ async function selectAuction(id) {
 
 // ---------- SignalR -----------------------------------------------------
 const connection = new signalR.HubConnectionBuilder()
-  .withUrl(`${API}/hubs/auction`)
+  .withUrl(`${HUB}/hubs/auction`)
   .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
   .configureLogging(signalR.LogLevel.Warning)
   .build();
