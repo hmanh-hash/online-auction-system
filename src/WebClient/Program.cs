@@ -10,7 +10,7 @@ app.MapGet("/config.js", (IConfiguration config) =>
     var json = JsonSerializer.Serialize(new
     {
         apiBaseUrl = config["ApiBaseUrl"] ?? "http://localhost:5000",
-        hubBaseUrl = config["HubBaseUrl"] ?? "http://localhost:5400"
+        hubBaseUrl = config["HubBaseUrl"] ?? "http://localhost:5002"
     });
     return Results.Content($"window.APP_CONFIG = {json};", "application/javascript");
 });

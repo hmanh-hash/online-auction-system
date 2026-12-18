@@ -19,15 +19,17 @@ public sealed class RabbitMqOptions
 }
 
 /// <summary>
-/// Consumer RabbitMQ chạy trong dịch vụ Auction.Hub:
-/// nhận mọi sự kiện từ exchange Topic "auction.events" qua một queue exclusive riêng của từng instance
-/// rồi đẩy realtime tới các client SignalR.
+/// Lắng nghe exchange fanout "auction.events" qua queue riêng "auction.hub.queue".
+/// Vì exchange là fanout, mỗi queue bind vào đều nhận MỘT BẢN SAO của mọi message
+/// => chạy song song với "auction.audit.queue" mà không tranh chấp message.
 /// </summary>
-public sealed class AuctionEventsSignalRConsumer(
+public sealed class HubRabbitMqConsumer(
     IOptions<RabbitMqOptions> options,
-    IHubContext<AuctionHub> hub,
-    ILogger<AuctionEventsSignalRConsumer> logger) : BackgroundService
+    IHubContext<AuctionSignalRHub> hub,
+    ILogger<HubRabbitMqConsumer> logger) : BackgroundService
 {
+    public const string QueueName = "auction.hub.queue";
+
     private IConnection? _connection;
     private IModel? _channel;
 
@@ -56,16 +58,16 @@ public sealed class AuctionEventsSignalRConsumer(
                 _channel = _connection.CreateModel();
 
                 _channel.ExchangeDeclare(EventTopology.Exchange, ExchangeType.Fanout, durable: true, autoDelete: false);
-                var queueName = _channel.QueueDeclare(queue: string.Empty, durable: false, exclusive: true, autoDelete: true).QueueName;
-                _channel.QueueBind(queueName, EventTopology.Exchange, routingKey: string.Empty);
+                _channel.QueueDeclare(QueueName, durable: true, exclusive: false, autoDelete: false);
+                _channel.QueueBind(QueueName, EventTopology.Exchange, routingKey: string.Empty);
                 _channel.BasicQos(0, 50, false);
 
                 var consumer = new AsyncEventingBasicConsumer(_channel);
                 consumer.Received += (_, ea) => HandleAsync(ea, stoppingToken);
-                _channel.BasicConsume(queueName, autoAck: false, consumer);
+                _channel.BasicConsume(QueueName, autoAck: false, consumer);
 
-                logger.LogInformation("Auction.Hub consumer listening on queue {Queue} ({Host}:{Port})",
-                    queueName, o.HostName, o.Port);
+                logger.LogInformation("HubRabbitMqConsumer listening on queue '{Queue}' bound to fanout '{Exchange}' ({Host}:{Port})",
+                    QueueName, EventTopology.Exchange, o.HostName, o.Port);
                 await Task.Delay(Timeout.Infinite, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -79,7 +81,7 @@ public sealed class AuctionEventsSignalRConsumer(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Auction.Hub consumer failed. Restarting in 5s...");
+                logger.LogError(ex, "HubRabbitMqConsumer failed. Restarting in 5s...");
                 _channel?.Dispose();
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
             }
@@ -91,13 +93,17 @@ public sealed class AuctionEventsSignalRConsumer(
         var channel = _channel!;
         try
         {
-            var type = ea.BasicProperties?.Type;
-            switch (type)
+            switch (ea.BasicProperties?.Type)
             {
                 case nameof(BidAcceptedEvent):
                 {
                     var e = EventSerializer.Deserialize<BidAcceptedEvent>(ea.Body.Span)!;
-                    await hub.Clients.Group(AuctionHub.GroupName(e.AuctionId)).SendAsync("BidAccepted", e, ct);
+                    var group = AuctionSignalRHub.GroupName(e.AuctionId);
+
+                    // Gửi giá mới tới group của phiên đấu giá
+                    await hub.Clients.Group(group).SendAsync("ReceiveNewBid", e, ct);
+
+                    // Broadcast tóm tắt để các client đang xem danh sách cập nhật giá
                     await hub.Clients.All.SendAsync("AuctionUpdated", new
                     {
                         id = e.AuctionId,
@@ -106,21 +112,31 @@ public sealed class AuctionEventsSignalRConsumer(
                         totalBids = e.TotalBids,
                         highestBidder = e.BidderName
                     }, ct);
+
+                    logger.LogInformation("ReceiveNewBid -> group {Group}: {Bidder} bid {Amount}", group, e.BidderName, e.Amount);
                     break;
                 }
                 case nameof(AuctionEndedEvent):
                 {
                     var e = EventSerializer.Deserialize<AuctionEndedEvent>(ea.Body.Span)!;
-                    await hub.Clients.Group(AuctionHub.GroupName(e.AuctionId)).SendAsync("AuctionEnded", e, ct);
+                    var group = AuctionSignalRHub.GroupName(e.AuctionId);
+
+                    // Thông báo kết thúc phiên + người thắng tới group của phiên
+                    await hub.Clients.Group(group).SendAsync("AuctionEnded", e, ct);
+
+                    // Broadcast để danh sách phiên đổi trạng thái ngay
                     await hub.Clients.All.SendAsync("AuctionUpdated", new
                     {
                         id = e.AuctionId,
                         status = "Ended",
-                        winnerId = e.WinnerId,
+                        winnerId = e.WinnerName,
                         currentPrice = e.FinalPrice,
                         totalBids = e.TotalBids,
                         endTime = e.EndedAt
                     }, ct);
+
+                    logger.LogInformation("AuctionEnded -> group {Group}: winner {Winner} @ {Price}",
+                        group, e.WinnerName ?? "(none)", e.FinalPrice);
                     break;
                 }
                 case nameof(AuctionCreatedEvent):
@@ -129,14 +145,8 @@ public sealed class AuctionEventsSignalRConsumer(
                     await hub.Clients.All.SendAsync("AuctionCreated", e, ct);
                     break;
                 }
-                case nameof(AuctionStatusChangedEvent):
-                {
-                    var e = EventSerializer.Deserialize<AuctionStatusChangedEvent>(ea.Body.Span)!;
-                    await hub.Clients.All.SendAsync("AuctionStatusChanged", new { id = e.Id, status = e.Status }, ct);
-                    break;
-                }
                 default:
-                    logger.LogWarning("Unknown event type {Type}", type);
+                    logger.LogDebug("Ignored event type {Type}", ea.BasicProperties?.Type);
                     break;
             }
 
@@ -144,6 +154,7 @@ public sealed class AuctionEventsSignalRConsumer(
         }
         catch (Exception ex)
         {
+            // Realtime push là best-effort: không requeue để tránh lặp vô hạn
             logger.LogError(ex, "Failed to push event to SignalR clients");
             channel.BasicNack(ea.DeliveryTag, multiple: false, requeue: false);
         }

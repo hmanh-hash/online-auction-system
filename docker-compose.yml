@@ -82,7 +82,7 @@ services:
       RabbitMq__UserName: guest
       RabbitMq__Password: guest
     ports:
-      - "5400:8080"
+      - "5002:5002"
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -112,7 +112,7 @@ services:
     environment:
       # Địa chỉ API & Hub mà trình duyệt (trên máy host) gọi tới
       ApiBaseUrl: "http://localhost:5000"
-      HubBaseUrl: "http://localhost:5400"
+      HubBaseUrl: "http://localhost:5002"
     ports:
       - "5300:8080"
     depends_on:

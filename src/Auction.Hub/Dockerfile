@@ -11,6 +11,6 @@ RUN dotnet publish src/Auction.Hub/Auction.Hub.csproj -c Release -o /app/publish
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
 COPY --from=build /app/publish .
-ENV ASPNETCORE_HTTP_PORTS=8080
-EXPOSE 8080
+ENV ASPNETCORE_URLS=http://+:5002
+EXPOSE 5002
 ENTRYPOINT ["dotnet", "Auction.Hub.dll"]

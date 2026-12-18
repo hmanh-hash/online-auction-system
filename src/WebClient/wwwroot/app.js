@@ -2,7 +2,7 @@
 //  Online Auction – WebClient (Vanilla JS + SignalR)
 // =====================================================================
 const API = ((window.APP_CONFIG && window.APP_CONFIG.apiBaseUrl) || 'http://localhost:5000').replace(/\/$/, '');
-const HUB = ((window.APP_CONFIG && window.APP_CONFIG.hubBaseUrl) || 'http://localhost:5400').replace(/\/$/, '');
+const HUB = ((window.APP_CONFIG && window.APP_CONFIG.hubBaseUrl) || 'http://localhost:5002').replace(/\/$/, '');
 
 const state = {
   auctions: new Map(),   // id -> AuctionDto
@@ -276,7 +276,7 @@ function setConn(text, cls) {
 }
 
 // Sự kiện theo group (chỉ phiên đang theo dõi)
-connection.on('BidAccepted', (e) => {
+connection.on('ReceiveNewBid', (e) => {
   const a = mergeAuction({
     id: e.auctionId, currentPrice: e.amount, minNextBid: e.minNextBid,
     totalBids: e.totalBids, highestBidder: e.bidderName,
@@ -297,13 +297,13 @@ connection.on('BidAccepted', (e) => {
 });
 
 connection.on('AuctionEnded', (e) => {
-  mergeAuction({ id: e.auctionId, status: 'Ended', winnerId: e.winnerId, currentPrice: e.finalPrice, totalBids: e.totalBids, endTime: e.endedAt });
+  mergeAuction({ id: e.auctionId, status: 'Ended', winnerId: e.winnerName, currentPrice: e.finalPrice, totalBids: e.totalBids, endTime: e.endedAt });
   if (e.auctionId !== state.selectedId) return;
   renderList();
   renderDetail();
-  logActivity(`Phiên kết thúc (${esc(e.endedBy)}). Người thắng: <b>${esc(e.winnerId ?? 'không có')}</b> – ${money(e.finalPrice)}`, '🏁');
-  toast(e.winnerId ? `Phiên kết thúc! Người thắng: ${e.winnerId} (${money(e.finalPrice)})` : 'Phiên kết thúc, không có người thắng.',
-    sameName(e.winnerId, myName()) ? 'success' : 'info');
+  logActivity(`Phiên kết thúc (${esc(e.endedBy)}). Người thắng: <b>${esc(e.winnerName ?? 'không có')}</b> – ${money(e.finalPrice)}`, '🏁');
+  toast(e.winnerName ? `Phiên kết thúc! Người thắng: ${e.winnerName} (${money(e.finalPrice)})` : 'Phiên kết thúc, không có người thắng.',
+    sameName(e.winnerName, myName()) ? 'success' : 'info');
 });
 
 // Broadcast toàn cục (cập nhật danh sách)

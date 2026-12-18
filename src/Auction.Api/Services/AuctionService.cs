@@ -217,16 +217,15 @@ public sealed class AuctionService(
             logger.LogInformation("Auction {AuctionId} ended by {EndedBy}. Winner: {Winner} @ {Price}",
                 auctionId, endedBy, auction.HighestBidder ?? "(none)", auction.CurrentPrice);
 
-            await PublishSafeAsync(new AuctionEndedEvent
+            await PublishSafeAsync(new AuctionEndedEvent(
+                auctionId,
+                auction.ProductName,
+                auction.HighestBidder,
+                auction.CurrentPrice,
+                auction.EndTime)
             {
-                AuctionId = auctionId,
-                ProductName = auction.ProductName,
-                WinnerId = auction.HighestBidder,
-                FinalPrice = auction.CurrentPrice,
                 TotalBids = totalBids,
-                EndedAt = auction.EndTime,
-                EndedBy = endedBy,
-                OccurredAt = now
+                EndedBy = endedBy
             }, ct);
 
             return OperationResult<AuctionDto>.Ok((await GetByIdAsync(auctionId, ct))!);

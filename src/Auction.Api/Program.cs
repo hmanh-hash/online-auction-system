@@ -32,9 +32,9 @@ builder.Services.AddSingleton<RabbitMqConnectionProvider>();
 builder.Services.AddSingleton<IRabbitMqPublisher, RabbitMqPublisher>();
 
 // ---------- Domain services + scheduler
-builder.Services.Configure<AuctionLifecycleOptions>(builder.Configuration.GetSection(AuctionLifecycleOptions.SectionName));
+builder.Services.Configure<AuctionExpirationOptions>(builder.Configuration.GetSection(AuctionExpirationOptions.SectionName));
 builder.Services.AddScoped<AuctionService>();
-builder.Services.AddHostedService<AuctionLifecycleWorker>();
+builder.Services.AddHostedService<AuctionExpirationWorker>();
 
 // ---------- CORS
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];

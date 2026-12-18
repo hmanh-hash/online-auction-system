@@ -24,7 +24,7 @@ flowchart LR
 | `src/Auction.Contracts` | Class Library | — | `Protos/bid_validation.proto` (sinh code **Client + Server**), `Events/` (`BidAcceptedEvent`, `AuctionEndedEvent`, `AuctionCreatedEvent`, `AuctionStatusChangedEvent`, `EventTopology`, `EventSerializer`) |
 | `src/BidValidation.Service` | ASP.NET Core gRPC (HTTP/2) | **5001** | Stateless validate lượt trả giá: trạng thái phiên, `StartTime ≤ now < EndTime`, giá ≥ `CurrentPrice + MinStepPrice` (lượt đầu ≥ `StartingPrice`), người trả giá hợp lệ & không tự nâng giá |
 | `src/Auction.Api` | ASP.NET Core Web API | **5100** | REST APIs, gRPC client, RabbitMQ publisher, `AuctionLifecycleWorker` tự mở/đóng phiên, Optimistic Concurrency (`xmin`), `GlobalExceptionHandler` |
-| `src/Auction.Hub` | ASP.NET Core Web App | **5400** | Dịch vụ SignalR độc lập (`/hubs/auction`), lắng nghe sự kiện từ RabbitMQ và push realtime về các group `auction-{id}` |
+| `src/Auction.Hub` | ASP.NET Core Web App | **5002** | Dịch vụ SignalR độc lập (`/hubs/auction`), lắng nghe sự kiện từ RabbitMQ và push realtime về các group `auction-{id}` |
 | `src/Auction.AuditWorker` | .NET Worker Service | — | Consumer queue bền vững `audit.auction-events`, ghi `AuditLogs` (`jsonb`) & `BidHistories` idempotent theo `EventId` |
 | `src/WebClient` | ASP.NET Core static host | **5300** | Giao diện test realtime (`wwwroot/index.html` + `app.js`, TailwindCSS + `@microsoft/signalr`) |
 | `tests/BidValidation.Tests` | xUnit Test Project | — | 16 unit tests cho `BidRules` & `DecimalValue` |
@@ -44,8 +44,8 @@ docker compose ps
 | Thành phần | URL / Thông tin kết nối |
 |---|---|
 | WebClient (Realtime UI) | http://localhost:5300 |
-| Swagger `Auction.Api` | http://localhost:5100/swagger |
-| `Auction.Hub` (SignalR) | http://localhost:5400/hubs/auction |
+| Swagger `Auction.Api` | http://localhost5000/swagger |
+| `Auction.Hub` (SignalR) | http://localhost:5002/hubs/auction |
 | gRPC `BidValidation.Service` | `http://localhost:5001` (HTTP/2, có Reflection) |
 | RabbitMQ Management UI | http://localhost:15672 (user `guest` / pass `guest`) |
 | PostgreSQL | `localhost:5432` (user `postgres` / pass `postgres`, db `auction_db`) |
@@ -61,8 +61,8 @@ dotnet test OnlineAuctionSystem.sln
 
 # 3. Chạy từng service ở các terminal riêng
 dotnet run --project src/BidValidation.Service   # :5001
-dotnet run --project src/Auction.Api             # :5100
-dotnet run --project src/Auction.Hub             # :5400
+dotnet run --project src/Auction.Api             # 5000
+dotnet run --project src/Auction.Hub             # :5002
 dotnet run --project src/Auction.AuditWorker
 dotnet run --project src/WebClient               # :5300
 ```
@@ -79,7 +79,7 @@ dotnet ef migrations add <Name> -p src/Auction.AuditWorker -s src/Auction.AuditW
 
 ---
 
-## 3. REST API (`Auction.Api` – `:5100`) & SignalR (`Auction.Hub` – `:5400`)
+## 3. REST API (`Auction.Api` – `5000`) & SignalR (`Auction.Hub` – `:5002`)
 
 | Method | Route | Mô tả | Mã trả về |
 |---|---|---|---|
@@ -91,7 +91,7 @@ dotnet ef migrations add <Name> -p src/Auction.AuditWorker -s src/Auction.AuditW
 | GET | `/api/auctions/{id}/bids` | Lịch sử trả giá của phiên | 200 / 404 |
 | POST | `/api/auctions/{id}/end` | Kết thúc phiên thủ công | 200 / 404 / 409 |
 
-### SignalR Hub (`http://localhost:5400/hubs/auction`)
+### SignalR Hub (`http://localhost:5002/hubs/auction`)
 | Hướng | Method | Ghi chú |
 |---|---|---|
 | Client → Server | `JoinAuctionGroup(auctionId)` / `LeaveAuctionGroup(auctionId)` | Tham gia/rời group `auction-{id}` |

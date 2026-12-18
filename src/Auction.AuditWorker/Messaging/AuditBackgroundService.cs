@@ -100,16 +100,24 @@ public sealed class AuditBackgroundService(
 
         try
         {
+            // Sự kiện kết thúc phiên: ghi log audit kèm người thắng cuộc
+            if (eventType == nameof(AuctionEndedEvent))
+            {
+                var ended = EventSerializer.Deserialize<AuctionEndedEvent>(ea.Body.Span)
+                            ?? throw new InvalidDataException("Empty AuctionEndedEvent payload.");
+                var winner = string.IsNullOrWhiteSpace(ended.WinnerName) ? "Không có người trả giá" : ended.WinnerName;
+
+                logger.LogInformation(
+                    "[AUDIT] AuctionEnded | AuctionId={AuctionId} | Product='{Product}' | Winner='{Winner}' | FinalPrice={Price:N2} | EndedAt={EndedAt:O} | EndedBy={EndedBy} | TotalBids={TotalBids}",
+                    ended.AuctionId, ended.ProductName, winner, ended.FinalPrice, ended.EndedAt, ended.EndedBy, ended.TotalBids);
+
+                channel.BasicAck(ea.DeliveryTag, multiple: false);
+                return;
+            }
+
             // Bỏ qua các event khác trên exchange fanout (vd: AuctionCreatedEvent)
             if (!string.IsNullOrEmpty(eventType) && eventType != nameof(BidAcceptedEvent))
             {
-                if (eventType == nameof(AuctionEndedEvent))
-                {
-                    var ended = EventSerializer.Deserialize<AuctionEndedEvent>(ea.Body.Span);
-                    logger.LogInformation("[AUDIT] AuctionEnded | AuctionId={AuctionId} | Winner={Winner} | FinalPrice={Price}",
-                        ended?.AuctionId, ended?.WinnerId ?? "(none)", ended?.FinalPrice);
-                }
-
                 channel.BasicAck(ea.DeliveryTag, multiple: false);
                 return;
             }
