@@ -29,7 +29,11 @@ var app = builder.Build();
 
 app.UseCors();
 
-app.MapGet("/", () => Results.Ok(new { service = "Auction.Hub", hub = "/hubs/auction", status = "Running" }));
+// Web Dashboard: wwwroot/index.html được phục vụ tại "/"
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+app.MapGet("/info", () => Results.Ok(new { service = "Auction.Hub", hub = "/hubs/auction", dashboard = "/", status = "Running" }));
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy", service = "Auction.Hub", time = DateTime.UtcNow }));
 app.MapHub<AuctionSignalRHub>("/hubs/auction");
 

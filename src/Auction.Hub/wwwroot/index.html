@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auction Dashboard – Đấu giá realtime</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+  <style>
+    @keyframes flash { 0% { background-color: rgb(250 204 21 / .55); transform: scale(1.04); } 100% { background-color: transparent; transform: scale(1); } }
+    .flash { animation: flash 1.2s ease-out; }
+    @keyframes slideIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+    .slide-in { animation: slideIn .35s ease-out; }
+    @keyframes pop { 0% { transform: scale(.9); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+    .pop { animation: pop .4s ease-out; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+
+<!-- ============================== HEADER ============================== -->
+<header class="bg-gradient-to-r from-indigo-700 to-violet-700 text-white shadow">
+  <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+    <a href="#/" class="block">
+      <h1 class="text-2xl font-bold">🔨 Auction Dashboard</h1>
+      <p class="text-indigo-200 text-sm">Auction.Api :5000 · BidValidation gRPC :5001 · Auction.Hub SignalR :5002</p>
+    </a>
+    <div class="flex items-center gap-3">
+      <label for="myName" class="text-sm text-indigo-100">Tên của bạn:</label>
+      <input id="myName" class="px-3 py-1.5 rounded-lg text-slate-800 w-40 focus:outline-none focus:ring-2 focus:ring-yellow-300" />
+      <span id="connBadge" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-500">● Chưa kết nối</span>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 py-6">
+
+  <!-- ============================== HOME VIEW ============================== -->
+  <section id="homeView" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Tạo phiên -->
+    <div class="bg-white rounded-2xl shadow p-5 h-fit">
+      <h2 class="font-semibold text-lg mb-4">➕ Tạo phiên đấu giá mới</h2>
+      <form id="createForm" class="space-y-3">
+        <div>
+          <label class="text-sm font-medium">Tên sản phẩm *</label>
+          <input name="productName" required minlength="2" maxlength="200" class="mt-1 w-full border rounded-lg px-3 py-2" placeholder="VD: iPhone 16 Pro Max" />
+        </div>
+        <div>
+          <label class="text-sm font-medium">Mô tả</label>
+          <textarea name="description" rows="2" maxlength="2000" class="mt-1 w-full border rounded-lg px-3 py-2" placeholder="Mô tả ngắn về sản phẩm..."></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-sm font-medium">Giá khởi điểm (₫) *</label>
+            <input name="startingPrice" type="number" min="1" step="any" required value="1000000" class="mt-1 w-full border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="text-sm font-medium">Thời lượng (phút) *</label>
+            <input name="durationMinutes" type="number" min="1" max="10080" step="1" required value="5" class="mt-1 w-full border rounded-lg px-3 py-2" />
+          </div>
+        </div>
+        <div class="flex gap-2 text-xs">
+          <span class="text-slate-500 self-center">Nhanh:</span>
+          <button type="button" data-minutes="1" class="quick-duration px-2 py-1 rounded bg-slate-100 hover:bg-slate-200">1 phút</button>
+          <button type="button" data-minutes="5" class="quick-duration px-2 py-1 rounded bg-slate-100 hover:bg-slate-200">5 phút</button>
+          <button type="button" data-minutes="30" class="quick-duration px-2 py-1 rounded bg-slate-100 hover:bg-slate-200">30 phút</button>
+        </div>
+        <p id="createError" class="hidden text-sm text-rose-600 bg-rose-50 rounded-lg px-3 py-2"></p>
+        <button type="submit" id="createBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-semibold py-2 rounded-lg">Tạo phiên</button>
+      </form>
+    </div>
+
+    <!-- Danh sách phiên -->
+    <div class="bg-white rounded-2xl shadow p-5 lg:col-span-2">
+      <div class="flex justify-between items-center mb-4">
+        <h2 class="font-semibold text-lg">📋 Danh sách phiên đấu giá</h2>
+        <button id="refreshBtn" class="text-sm text-indigo-600 hover:underline">↻ Làm mới</button>
+      </div>
+      <div id="auctionList" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <p class="text-slate-400 text-sm">Đang tải...</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== ROOM VIEW ============================== -->
+  <section id="roomView" class="hidden space-y-6">
+    <a href="#/" class="inline-flex items-center gap-1 text-indigo-600 hover:underline text-sm">← Quay lại danh sách</a>
+
+    <div id="winnerBanner" class="hidden pop rounded-2xl p-6 text-center shadow"></div>
+
+    <div class="bg-white rounded-2xl shadow p-6">
+      <div class="flex flex-wrap justify-between gap-4">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 id="rName" class="text-2xl font-bold break-words"></h2>
+            <span id="rStatus"></span>
+          </div>
+          <p id="rDesc" class="text-slate-500 mt-1"></p>
+          <p class="text-xs text-slate-400 mt-2">ID: <span id="rId" class="font-mono"></span></p>
+        </div>
+        <div class="text-right">
+          <div class="text-sm text-slate-500">Thời gian còn lại</div>
+          <div id="rCountdown" class="text-4xl font-mono font-bold text-indigo-700">--:--</div>
+          <div id="rEndTime" class="text-xs text-slate-400 mt-1"></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
+        <div class="rounded-xl bg-indigo-50 p-4 md:col-span-2">
+          <div class="text-sm text-indigo-600">Giá hiện tại</div>
+          <div id="rPrice" class="text-4xl font-extrabold text-indigo-800 rounded px-1">0 ₫</div>
+          <div class="text-sm text-slate-600 mt-1">👑 Người đang dẫn đầu: <b id="rLeader">—</b></div>
+        </div>
+        <div class="rounded-xl bg-slate-50 p-4">
+          <div class="text-sm text-slate-500">Giá khởi điểm</div>
+          <div id="rStart" class="text-lg font-semibold">0 ₫</div>
+          <div class="text-sm text-slate-500 mt-2">Giá tối thiểu kế tiếp</div>
+          <div id="rMinNext" class="text-lg font-semibold">0 ₫</div>
+        </div>
+      </div>
+
+      <!-- Form đặt giá -->
+      <form id="bidForm" class="mt-6">
+        <div class="flex flex-wrap gap-2">
+          <input id="bidAmount" type="number" min="0" step="any" required
+                 class="flex-1 min-w-[200px] border-2 border-indigo-200 rounded-lg px-4 py-3 text-lg font-semibold focus:outline-none focus:border-indigo-500"
+                 placeholder="Nhập giá muốn đặt..." />
+          <button type="submit" id="bidBtn" class="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold px-8 rounded-lg text-lg">💰 Đặt giá</button>
+        </div>
+        <div class="flex flex-wrap gap-2 mt-2 text-sm">
+          <span class="text-slate-500 self-center">Chọn nhanh:</span>
+          <button type="button" data-add="0" class="quick-bid px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100">Tối thiểu</button>
+          <button type="button" data-add="10000" class="quick-bid px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100">+10.000</button>
+          <button type="button" data-add="50000" class="quick-bid px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100">+50.000</button>
+          <button type="button" data-add="100000" class="quick-bid px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100">+100.000</button>
+          <button type="button" id="lowBidBtn" class="px-3 py-1 rounded-full bg-amber-50 text-amber-700 hover:bg-amber-100" title="Gửi giá bằng giá hiện tại để xem lỗi từ gRPC">🧪 Thử giá thấp</button>
+        </div>
+        <div id="bidError" class="hidden mt-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-rose-700">
+          <div class="font-semibold">❌ Lượt trả giá bị từ chối</div>
+          <div id="bidErrorMsg" class="text-sm mt-1"></div>
+          <div id="bidErrorCode" class="text-xs text-rose-400 mt-1 font-mono"></div>
+        </div>
+        <div id="bidSuccess" class="hidden mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-700 text-sm"></div>
+      </form>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-5 gap-6">
+      <div class="bg-white rounded-2xl shadow p-5 md:col-span-3">
+        <h3 class="font-semibold mb-3">📈 Lịch sử trả giá <span class="text-xs text-slate-400 font-normal">(cập nhật realtime)</span></h3>
+        <div class="max-h-96 overflow-y-auto">
+          <table class="w-full text-sm">
+            <thead class="text-left text-slate-500 border-b sticky top-0 bg-white">
+              <tr><th class="py-2">#</th><th>Người trả giá</th><th class="text-right">Giá</th><th class="text-right">Thời gian</th></tr>
+            </thead>
+            <tbody id="bidRows"></tbody>
+          </table>
+          <p id="noBids" class="text-slate-400 text-sm py-4 text-center">Chưa có lượt trả giá nào.</p>
+        </div>
+      </div>
+      <div class="bg-white rounded-2xl shadow p-5 md:col-span-2">
+        <h3 class="font-semibold mb-3">⚡ Sự kiện realtime</h3>
+        <ul id="activity" class="space-y-2 text-sm max-h-96 overflow-y-auto"></ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toasts" class="fixed bottom-4 right-4 space-y-2 z-50"></div>
+
+<script>
+// =====================================================================
+//  Cấu hình địa chỉ các service
+// =====================================================================
+const API_BASE = 'http://localhost:5000';
+const HUB_URL  = 'http://localhost:5002/hubs/auction';
+const MIN_INCREMENT = 1; // khớp với luật bước giá tối thiểu của BidValidation.Service
+
+const state = {
+  auctions: new Map(), // id -> AuctionDto
+  roomId: null,        // phiên đang mở trong phòng đấu giá
+  bids: [],            // lịch sử của phòng hiện tại (mới nhất trước)
+  joinedGroup: null,
+};
+
+// ---------- Helpers -------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const nf = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const money = (v) => `${nf.format(Number(v ?? 0))} ₫`;
+const fmtDateTime = (iso) => new Date(iso).toLocaleString('vi-VN');
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString('vi-VN');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sameName = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+const isEnded = (a) => a.status === 'Ended';
+
+function remaining(ms) {
+  if (ms <= 0) return '00:00';
+  const s = Math.floor(ms / 1000), pad = (n) => String(n).padStart(2, '0');
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  if (d > 0) return `${d}n ${pad(h)}:${pad(m)}:${pad(sec)}`;
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+}
+function countdownText(a) {
+  if (isEnded(a)) return 'Đã kết thúc';
+  const ms = new Date(a.endTime).getTime() - Date.now();
+  return ms > 0 ? remaining(ms) : 'Đang chốt kết quả...';
+}
+function statusBadge(status) {
+  return status === 'Ended'
+    ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-200 text-slate-600">Ended</span>'
+    : '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">Active</span>';
+}
+function toast(msg, type = 'info') {
+  const colors = { info: 'bg-slate-800', success: 'bg-emerald-600', error: 'bg-rose-600', warn: 'bg-amber-500' };
+  const el = document.createElement('div');
+  el.className = `${colors[type]} text-white px-4 py-3 rounded-lg shadow-lg max-w-sm slide-in text-sm`;
+  el.textContent = msg;
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 4500);
+}
+function logActivity(html, icon = '•') {
+  const li = document.createElement('li');
+  li.className = 'slide-in border-l-4 border-indigo-300 pl-2';
+  li.innerHTML = `<span class="text-slate-400 text-xs">${new Date().toLocaleTimeString('vi-VN')}</span> ${icon} ${html}`;
+  $('activity').prepend(li);
+  while ($('activity').children.length > 50) $('activity').lastChild.remove();
+}
+function flash(el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+
+// ---------- REST client (Auction.Api :5000) ---------------------------
+async function api(path, options = {}) {
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { headers: { 'Content-Type': 'application/json' }, ...options });
+  } catch {
+    const err = new Error(`Không kết nối được Auction.Api (${API_BASE}). Hãy kiểm tra service đã chạy chưa.`);
+    err.code = 'NETWORK_ERROR';
+    throw err;
+  }
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = { message: text }; }
+  if (!res.ok) {
+    const msg = body?.message
+      || (body?.errors && Object.values(body.errors).flat().join(' '))
+      || body?.title
+      || `HTTP ${res.status}`;
+    const err = new Error(msg);
+    err.status = res.status;
+    err.code = body?.code;
+    err.minAcceptable = body?.minAcceptableAmount;
+    throw err;
+  }
+  return body;
+}
+
+// ---------- Danh tính người dùng (mỗi tab một tên) ---------------------
+function initIdentity() {
+  let name = sessionStorage.getItem('bidderName');
+  if (!name) {
+    name = 'User-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+    sessionStorage.setItem('bidderName', name);
+  }
+  $('myName').value = name;
+  $('myName').addEventListener('change', (e) => {
+    sessionStorage.setItem('bidderName', e.target.value.trim());
+    if (state.roomId) { renderRoom(); renderBids(); }
+  });
+}
+const myName = () => $('myName').value.trim();
+
+// =====================================================================
+//  HOME: tạo phiên + danh sách
+// =====================================================================
+function renderList() {
+  const items = [...state.auctions.values()].sort((a, b) =>
+    (isEnded(a) - isEnded(b)) || (new Date(b.startTime) - new Date(a.startTime)));
+
+  if (items.length === 0) {
+    $('auctionList').innerHTML = '<p class="text-slate-400 text-sm md:col-span-2">Chưa có phiên nào. Hãy tạo phiên đầu tiên!</p>';
+    return;
+  }
+
+  $('auctionList').innerHTML = items.map((a) => `
+    <div class="rounded-xl border border-slate-200 p-4 flex flex-col gap-2 hover:border-indigo-300 transition">
+      <div class="flex justify-between items-start gap-2">
+        <div class="font-semibold break-words">${esc(a.productName)}</div>
+        ${statusBadge(a.status)}
+      </div>
+      <div class="text-xs text-slate-500 line-clamp-2">${esc(a.description) || '&nbsp;'}</div>
+      <div class="flex justify-between items-end">
+        <div>
+          <div class="text-xs text-slate-400">Giá hiện tại</div>
+          <div class="text-indigo-700 font-bold text-lg">${money(a.currentPrice)}</div>
+        </div>
+        <div class="text-right">
+          <div class="text-xs text-slate-400">${isEnded(a) ? 'Người thắng' : 'Còn lại'}</div>
+          <div class="text-sm font-mono" data-countdown="${a.id}">${isEnded(a) ? esc(a.highestBidder || '—') : countdownText(a)}</div>
+        </div>
+      </div>
+      <div class="text-xs text-slate-400">${a.totalBids ?? 0} lượt · dẫn đầu: ${esc(a.highestBidder || 'chưa có')}</div>
+      <a href="#/auction/${a.id}" class="mt-1 text-center rounded-lg py-2 font-semibold text-sm
+         ${isEnded(a) ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-indigo-600 text-white hover:bg-indigo-700'}">
+        ${isEnded(a) ? '📄 Xem kết quả' : '🚪 Vào phòng đấu giá'}
+      </a>
+    </div>`).join('');
+}
+
+async function loadAuctions() {
+  try {
+    const list = await api('/auctions');
+    state.auctions = new Map(list.map((a) => [a.id, a]));
+    renderList();
+  } catch (e) {
+    $('auctionList').innerHTML = `<p class="text-rose-600 text-sm md:col-span-2">Không tải được danh sách: ${esc(e.message)}</p>`;
+  }
+}
+
+async function createAuction(ev) {
+  ev.preventDefault();
+  const f = ev.target;
+  const minutes = Number(f.durationMinutes.value);
+  const now = new Date();
+  const payload = {
+    productName: f.productName.value.trim(),
+    description: f.description.value.trim(),
+    startingPrice: Number(f.startingPrice.value),
+    startTime: now.toISOString(),
+    endTime: new Date(now.getTime() + minutes * 60000).toISOString(),
+  };
+
+  $('createError').classList.add('hidden');
+  $('createBtn').disabled = true;
+  try {
+    const dto = await api('/auctions', { method: 'POST', body: JSON.stringify(payload) });
+    state.auctions.set(dto.id, dto);
+    renderList();
+    f.productName.value = '';
+    f.description.value = '';
+    toast(`Đã tạo phiên "${dto.productName}"`, 'success');
+    location.hash = `#/auction/${dto.id}`;
+  } catch (e) {
+    $('createError').textContent = e.message;
+    $('createError').classList.remove('hidden');
+  } finally {
+    $('createBtn').disabled = false;
+  }
+}
+
+// =====================================================================
+//  ROOM: phòng đấu giá chi tiết
+// =====================================================================
+function currentAuction() { return state.auctions.get(state.roomId); }
+
+function renderRoom() {
+  const a = currentAuction();
+  if (!a) return;
+  $('rName').textContent = a.productName;
+  $('rStatus').innerHTML = statusBadge(a.status);
+  $('rDesc').textContent = a.description || '';
+  $('rId').textContent = a.id;
+  $('rPrice').textContent = money(a.currentPrice);
+  $('rLeader').textContent = a.highestBidder || '—';
+  $('rStart').textContent = money(a.startingPrice);
+  $('rMinNext').textContent = money(a.minNextBid ?? Number(a.currentPrice) + MIN_INCREMENT);
+  $('rEndTime').textContent = `Kết thúc lúc ${fmtDateTime(a.endTime)}`;
+  $('rCountdown').textContent = countdownText(a);
+  updateBidLock();
+  renderWinnerBanner();
+}
+
+function updateBidLock() {
+  const a = currentAuction();
+  if (!a) return;
+  const closed = isEnded(a) || new Date(a.endTime).getTime() <= Date.now();
+  $('bidBtn').disabled = closed;
+  $('bidAmount').disabled = closed;
+  document.querySelectorAll('.quick-bid, #lowBidBtn').forEach((b) => b.disabled = closed);
+  $('bidBtn').textContent = isEnded(a) ? '🔒 Đã đóng' : (closed ? '⏳ Đang chốt...' : '💰 Đặt giá');
+}
+
+function renderWinnerBanner() {
+  const a = currentAuction();
+  const banner = $('winnerBanner');
+  if (!a || !isEnded(a)) { banner.classList.add('hidden'); return; }
+
+  const winner = a.highestBidder;
+  banner.classList.remove('hidden');
+  if (!winner) {
+    banner.className = 'pop rounded-2xl p-6 text-center shadow bg-slate-200 text-slate-700';
+    banner.innerHTML = '<div class="text-3xl">🏁</div><div class="text-xl font-bold mt-1">Phiên đã kết thúc</div><div>Không có người trả giá.</div>';
+  } else if (sameName(winner, myName())) {
+    banner.className = 'pop rounded-2xl p-6 text-center shadow bg-gradient-to-r from-yellow-300 to-amber-400 text-amber-900';
+    banner.innerHTML = `<div class="text-4xl">🎉🏆🎉</div><div class="text-2xl font-extrabold mt-1">Chúc mừng! Bạn đã thắng phiên đấu giá</div>
+      <div class="text-lg mt-1">"${esc(a.productName)}" với giá <b>${money(a.currentPrice)}</b></div>`;
+  } else {
+    banner.className = 'pop rounded-2xl p-6 text-center shadow bg-gradient-to-r from-emerald-400 to-teal-500 text-white';
+    banner.innerHTML = `<div class="text-4xl">🏆</div><div class="text-2xl font-extrabold mt-1">Chúc mừng ${esc(winner)}!</div>
+      <div class="text-lg mt-1">Đã thắng "${esc(a.productName)}" với giá <b>${money(a.currentPrice)}</b></div>`;
+  }
+}
+
+function renderBids(newId = null) {
+  const rows = state.bids;
+  $('noBids').classList.toggle('hidden', rows.length > 0);
+  const top = Math.max(0, ...rows.map((b) => Number(b.amount)));
+  $('bidRows').innerHTML = rows.map((b, i) => `
+    <tr class="border-b last:border-0 ${b.id === newId ? 'flash' : ''} ${Number(b.amount) === top ? 'font-semibold text-emerald-700' : ''}">
+      <td class="py-2 text-slate-400">${rows.length - i}</td>
+      <td>${esc(b.bidderName)}${sameName(b.bidderName, myName()) ? ' <span class="text-xs text-indigo-500">(bạn)</span>' : ''}</td>
+      <td class="text-right">${money(b.amount)}</td>
+      <td class="text-right text-slate-500">${fmtTime(b.createdAt)}</td>
+    </tr>`).join('');
+}
+
+function addBid(bid) {
+  if (state.bids.some((b) => b.id === bid.id)) return false;
+  state.bids.push(bid);
+  state.bids.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return true;
+}
+
+async function openRoom(id) {
+  // Rời group cũ
+  if (state.joinedGroup && state.joinedGroup !== id && isConnected()) {
+    await connection.invoke('LeaveAuctionGroup', state.joinedGroup).catch(() => {});
+  }
+  state.roomId = id;
+  state.joinedGroup = null;
+  state.bids = [];
+  $('activity').innerHTML = '';
+  $('bidError').classList.add('hidden');
+  $('bidSuccess').classList.add('hidden');
+  $('homeView').classList.add('hidden');
+  $('roomView').classList.remove('hidden');
+
+  try {
+    const [auction, bids] = await Promise.all([api(`/auctions/${id}`), api(`/auctions/${id}/bids`)]);
+    state.auctions.set(auction.id, auction);
+    state.bids = bids;
+    renderRoom();
+    renderBids();
+    $('bidAmount').value = auction.minNextBid ?? Number(auction.currentPrice) + MIN_INCREMENT;
+  } catch (e) {
+    toast(e.message, 'error');
+    if (e.status === 404) { location.hash = '#/'; return; }
+  }
+  await joinGroup();
+}
+
+async function joinGroup() {
+  if (!state.roomId || !isConnected() || state.joinedGroup === state.roomId) return;
+  try {
+    await connection.invoke('JoinAuctionGroup', state.roomId);
+    state.joinedGroup = state.roomId;
+    logActivity('Đã tham gia phòng đấu giá (SignalR group)', '👀');
+  } catch (e) {
+    toast('Không tham gia được group: ' + e.message, 'error');
+  }
+}
+
+function closeRoom() {
+  if (state.joinedGroup && isConnected()) connection.invoke('LeaveAuctionGroup', state.joinedGroup).catch(() => {});
+  state.roomId = null;
+  state.joinedGroup = null;
+  $('roomView').classList.add('hidden');
+  $('homeView').classList.remove('hidden');
+  loadAuctions();
+}
+
+async function placeBid(amount) {
+  const a = currentAuction();
+  if (!a) return;
+  $('bidError').classList.add('hidden');
+  $('bidSuccess').classList.add('hidden');
+  $('bidBtn').disabled = true;
+  try {
+    const res = await api(`/auctions/${a.id}/bids`, {
+      method: 'POST',
+      body: JSON.stringify({ bidderName: myName(), amount: Number(amount) }),
+    });
+    Object.assign(a, { currentPrice: res.currentPrice, highestBidder: res.bid.bidderName, minNextBid: res.minNextBid });
+    if (addBid(res.bid)) renderBids(res.bid.id);
+    renderRoom();
+    $('bidSuccess').textContent = `✅ Đặt giá thành công: ${money(res.bid.amount)}. Bạn đang dẫn đầu!`;
+    $('bidSuccess').classList.remove('hidden');
+    $('bidAmount').value = res.minNextBid;
+  } catch (e) {
+    // Hiển thị rõ lý do từ gRPC BidValidation.Service (400) hoặc lỗi khác (404/409/503)
+    $('bidErrorMsg').textContent = e.message;
+    const extra = e.minAcceptable ? ` · Giá tối thiểu chấp nhận: ${money(e.minAcceptable)}` : '';
+    $('bidErrorCode').textContent = `${e.status ? 'HTTP ' + e.status : ''} ${e.code ?? ''}${extra}`.trim();
+    $('bidError').classList.remove('hidden');
+    if (e.minAcceptable) $('bidAmount').value = e.minAcceptable;
+  } finally {
+    updateBidLock();
+  }
+}
+
+// =====================================================================
+//  SignalR (Auction.Hub :5002)
+// =====================================================================
+const connection = new signalR.HubConnectionBuilder()
+  .withUrl(HUB_URL)
+  .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+  .configureLogging(signalR.LogLevel.Warning)
+  .build();
+
+const isConnected = () => connection.state === signalR.HubConnectionState.Connected;
+function setConn(text, cls) {
+  $('connBadge').className = `px-3 py-1 rounded-full text-xs font-semibold ${cls}`;
+  $('connBadge').textContent = text;
+}
+
+// Giá mới trong phòng đang theo dõi
+connection.on('ReceiveNewBid', (e) => {
+  const a = state.auctions.get(e.auctionId);
+  if (a) Object.assign(a, { currentPrice: e.amount, highestBidder: e.bidderName, minNextBid: e.minNextBid, totalBids: e.totalBids });
+  if (e.auctionId !== state.roomId) return;
+
+  const bidId = e.bidId || e.eventId;
+  addBid({ id: bidId, auctionId: e.auctionId, bidderName: e.bidderName, amount: e.amount, createdAt: e.timestamp });
+  renderRoom();
+  renderBids(bidId);
+  flash($('rPrice'));
+
+  const input = $('bidAmount');
+  if (!input.value || Number(input.value) < Number(e.minNextBid)) input.value = e.minNextBid;
+
+  logActivity(`<b>${esc(e.bidderName)}</b> trả <b class="text-emerald-700">${money(e.amount)}</b>`, '💰');
+  if (!sameName(e.bidderName, myName())) toast(`${e.bidderName} vừa trả ${money(e.amount)}`, 'warn');
+});
+
+// Phiên kết thúc -> khoá form + banner chúc mừng
+connection.on('AuctionEnded', (e) => {
+  const a = state.auctions.get(e.auctionId);
+  if (a) Object.assign(a, { status: 'Ended', highestBidder: e.winnerName ?? a.highestBidder, currentPrice: e.finalPrice, endTime: e.endedAt });
+  renderList();
+  if (e.auctionId !== state.roomId) return;
+
+  renderRoom();
+  const winner = e.winnerName || 'Không có người trả giá';
+  logActivity(`Phiên kết thúc. Người thắng: <b>${esc(winner)}</b> – ${money(e.finalPrice)}`, '🏁');
+  toast(e.winnerName ? `Phiên kết thúc! Người thắng: ${e.winnerName}` : 'Phiên kết thúc, không có người trả giá.',
+        sameName(e.winnerName, myName()) ? 'success' : 'info');
+});
+
+// Broadcast toàn cục để danh sách luôn mới
+connection.on('AuctionUpdated', (p) => {
+  const a = state.auctions.get(p.id);
+  if (!a) return;
+  if (p.currentPrice !== undefined) a.currentPrice = p.currentPrice;
+  if (p.totalBids !== undefined) a.totalBids = p.totalBids;
+  if (p.highestBidder) a.highestBidder = p.highestBidder;
+  if (p.status) a.status = p.status;
+  if (!state.roomId) renderList();
+});
+connection.on('AuctionCreated', () => { if (!state.roomId) loadAuctions(); });
+
+connection.onreconnecting(() => setConn('● Đang kết nối lại...', 'bg-amber-500'));
+connection.onreconnected(async () => {
+  setConn('● Realtime', 'bg-emerald-500');
+  state.joinedGroup = null;
+  if (state.roomId) { await joinGroup(); await openRoomRefresh(); }
+});
+connection.onclose(() => { setConn('● Mất kết nối', 'bg-rose-500'); setTimeout(startConnection, 5000); });
+
+async function openRoomRefresh() {
+  try {
+    const [auction, bids] = await Promise.all([api(`/auctions/${state.roomId}`), api(`/auctions/${state.roomId}/bids`)]);
+    state.auctions.set(auction.id, auction);
+    bids.forEach(addBid);
+    renderRoom(); renderBids();
+  } catch { /* ignore */ }
+}
+
+async function startConnection() {
+  try {
+    await connection.start();
+    setConn('● Realtime', 'bg-emerald-500');
+    await joinGroup();
+  } catch {
+    setConn('● Không kết nối được Hub', 'bg-rose-500');
+    setTimeout(startConnection, 5000);
+  }
+}
+
+// =====================================================================
+//  Router (#/  và  #/auction/{id})
+// =====================================================================
+function route() {
+  const m = location.hash.match(/^#\/auction\/([0-9a-fA-F-]{36})$/);
+  if (m) openRoom(m[1].toLowerCase());
+  else closeRoom();
+}
+
+// =====================================================================
+//  Bootstrap
+// =====================================================================
+function bindUi() {
+  $('createForm').addEventListener('submit', createAuction);
+  document.querySelectorAll('.quick-duration').forEach((b) =>
+    b.addEventListener('click', () => { $('createForm').durationMinutes.value = b.dataset.minutes; }));
+  $('refreshBtn').addEventListener('click', loadAuctions);
+
+  $('bidForm').addEventListener('submit', (e) => { e.preventDefault(); placeBid($('bidAmount').value); });
+  document.querySelectorAll('.quick-bid').forEach((b) => b.addEventListener('click', () => {
+    const a = currentAuction();
+    if (a) $('bidAmount').value = Number(a.minNextBid ?? Number(a.currentPrice) + MIN_INCREMENT) + Number(b.dataset.add);
+  }));
+  $('lowBidBtn').addEventListener('click', () => {
+    const a = currentAuction();
+    if (a) placeBid(Number(a.currentPrice)); // cố ý không lớn hơn giá hiện tại -> gRPC từ chối
+  });
+
+  window.addEventListener('hashchange', route);
+
+  // Đồng hồ đếm ngược
+  setInterval(() => {
+    state.auctions.forEach((a) => {
+      const el = document.querySelector(`[data-countdown="${a.id}"]`);
+      if (el && !isEnded(a)) el.textContent = countdownText(a);
+    });
+    const a = currentAuction();
+    if (a) { $('rCountdown').textContent = countdownText(a); updateBidLock(); }
+  }, 1000);
+}
+
+(async function main() {
+  initIdentity();
+  bindUi();
+  startConnection();
+  await loadAuctions();
+  route();
+})();
+</script>
+</body>
+</html>
